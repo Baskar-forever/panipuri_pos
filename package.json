@@ -1,0 +1,20 @@
+{
+  "name": "panipuri_shop_billing_application",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "http-server": "^14.1.1",
+    "tailwindcss": "^3.4.17"
+  },
+  "dependencies": {
+    "dexie": "^4.0.11",
+    "lucide": "^0.468.0"
+  }
+}

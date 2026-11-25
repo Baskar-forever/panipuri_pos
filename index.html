@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#5B21B6" />
+    <meta name="description" content="Fast, simple billing and cash drawer app for Pani Puri Shop." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Pani Puri Shop" />
+    <title>Pani Puri Shop · Billing</title>
+    <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/icons/favicon.svg" />
+    <link rel="preload" href="assets/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body class="min-h-full" data-view="billing" data-chrome="on">
+    <div id="app" class="app-shell">
+      <main id="app-main" class="app-main">
+        <section id="view-billing" class="screen" data-screen="billing" aria-label="Billing"></section>
+        <section id="view-today" class="screen hidden" data-screen="today" aria-label="Today's summary"></section>
+        <section id="view-bills" class="screen hidden" data-screen="bills" aria-label="Bills"></section>
+        <section id="view-cash" class="screen hidden" data-screen="cash" aria-label="Cash drawer"></section>
+        <section id="view-close" class="screen hidden" data-screen="close" aria-label="Close shop"></section>
+        <section id="view-closed" class="screen hidden" data-screen="closed" aria-label="Day closed"></section>
+      </main>
+
+      <div id="bill-bar" class="bill-bar" aria-label="Current bill"></div>
+
+      <nav
+        id="bottom-nav"
+        class="bottom-chrome border-t border-brand-100/80 bg-white/95 px-3 pt-2 backdrop-blur"
+        aria-label="Main navigation"
+      >
+        <div class="flex items-stretch gap-1">
+          <button class="nav-item is-active" type="button" data-nav="billing" aria-label="Billing">
+            <span class="nav-pill">
+              <i data-lucide="shopping-bag" class="nav-icon h-[22px] w-[22px]"></i>
+            </span>
+            <span class="nav-label">Billing</span>
+          </button>
+          <button class="nav-item" type="button" data-nav="today" aria-label="Today's summary">
+            <span class="nav-pill">
+              <i data-lucide="bar-chart-3" class="nav-icon h-[22px] w-[22px]"></i>
+            </span>
+            <span class="nav-label">Today</span>
+          </button>
+          <button class="nav-item" type="button" data-nav="bills" aria-label="Bills">
+            <span class="nav-pill">
+              <i data-lucide="receipt-text" class="nav-icon h-[22px] w-[22px]"></i>
+            </span>
+            <span class="nav-label">Bills</span>
+          </button>
+          <button class="nav-item" type="button" data-nav="cash" aria-label="Cash drawer">
+            <span class="nav-pill">
+              <i data-lucide="wallet" class="nav-icon h-[22px] w-[22px]"></i>
+            </span>
+            <span class="nav-label">Cash</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+
+    <div id="overlay-root"></div>
+    <div id="toast-root" class="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[90] w-full max-w-[460px] -translate-x-1/2 px-4" aria-live="polite" aria-atomic="true"></div>
+
+    <noscript>
+      <div class="fixed inset-0 z-[100] grid place-items-center bg-white p-8 text-center">
+        <div>
+          <h1 class="text-xl font-extrabold">JavaScript is required</h1>
+          <p class="mt-2 text-sm text-ink-500">Please enable JavaScript to use Pani Puri Shop billing.</p>
+        </div>
+      </div>
+    </noscript>
+
+    <script src="js/lib/dexie.min.js"></script>
+    <script src="js/lib/lucide.min.js"></script>
+    <script src="js/app.js"></script>
+    <script src="js/database.js"></script>
+    <script src="js/products.js"></script>
+    <script src="js/billing.js"></script>
+    <script src="js/reports.js"></script>
+    <script src="js/expenses.js"></script>
+    <script src="js/cash.js"></script>
+    <script src="js/closing.js"></script>
+  </body>
+</html>

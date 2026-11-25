@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F6F0FF"/>
+      <stop offset="1" stop-color="#EDE0FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="214" r="122" fill="#FDE6B0"/>
+  <circle cx="200" cy="214" r="104" fill="#F5C95B"/>
+  <circle cx="200" cy="214" r="88" fill="#FCD980"/>
+  <circle cx="158" cy="180" r="26" fill="#F8C447"/>
+  <circle cx="232" cy="186" r="30" fill="#F8C447"/>
+  <circle cx="208" cy="248" r="32" fill="#F8C447"/>
+  <circle cx="158" cy="257" r="20" fill="#F8C447"/>
+  <circle cx="258" cy="248" r="18" fill="#F8C447"/>
+  <path d="M120 328h160" stroke="#D8C3F7" stroke-width="14" stroke-linecap="round"/>
+  <path d="M200 92c20 0 34 11 38 27-22 3-38-8-45-24" fill="#6D28D9" opacity=".22"/>
+  <text x="200" y="355" font-family="sans-serif" font-size="20" font-weight="700" fill="#6D28D9" text-anchor="middle">Pani Puri Shop</text>
+</svg>
