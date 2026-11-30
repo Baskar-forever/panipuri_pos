@@ -128,17 +128,31 @@
     view.innerHTML = `
       ${headerTemplate(day)}
       <div class="px-4 pb-2 pt-5">
-        <div class="mb-3 flex items-end justify-between px-0.5">
-          <div>
-            <p class="text-[11px] font-extrabold uppercase tracking-[0.16em] text-brand-500">Fresh from the counter</p>
-            <h2 class="mt-1 text-[18px] font-extrabold tracking-[-0.02em] text-ink-900">Choose your items</h2>
-          </div>
-          <span class="rounded-full border border-brand-100 bg-white px-2.5 py-1 text-[11px] font-bold text-ink-500">${products.length} items</span>
-        </div>
-        <div class="space-y-3" id="product-list">
-          ${productCards}
-        </div>
-        <p class="mt-4 text-center text-[11px] font-semibold text-ink-400">Tap + or − to change the quantity. No extra steps.</p>
+        ${
+          products.length
+            ? `<div class="mb-3 flex items-end justify-between px-0.5">
+                <div>
+                  <p class="text-[11px] font-extrabold uppercase tracking-[0.16em] text-brand-500">Fresh from the counter</p>
+                  <h2 class="mt-1 text-[18px] font-extrabold tracking-[-0.02em] text-ink-900">Choose your items</h2>
+                </div>
+                <span class="whitespace-nowrap rounded-full border border-brand-100 bg-white px-2.5 py-1 text-[11px] font-bold text-ink-500">${products.length} ${
+                  products.length === 1 ? 'item' : 'items'
+                }</span>
+              </div>
+              <div class="space-y-3" id="product-list">
+                ${productCards}
+              </div>
+              <p class="mt-4 text-center text-[11px] font-semibold text-ink-400">Tap + or − to change the quantity. No extra steps.</p>`
+            : POS.ui.emptyState({
+                iconName: 'utensils',
+                title: 'Add your menu',
+                message: 'Add your first product to start taking bills on this phone.',
+                action: `<button type="button" class="btn-primary mt-4 max-w-[240px]" data-action="manage-products">${POS.icon(
+                  'plus',
+                  'h-4 w-4',
+                )} Add product</button>`,
+              })
+        }
       </div>
     `;
 

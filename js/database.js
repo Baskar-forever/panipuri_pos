@@ -15,7 +15,40 @@
     cashTransactions: '++id, cashDayId, date, type, amount, createdAt, billId, expenseId',
   });
 
+  db.version(2).stores({
+    products: '++id, &slug, name, price, sortOrder, active',
+    bills: '++id, billNo, date, createdAt, paymentMethod, total, cashDayId',
+    billItems: '++id, billId, productId, productName, quantity, price, subtotal',
+    expenses: '++id, date, category, amount, createdAt, cashDayId',
+    cashDays: '++id, date, status, openedAt, closedAt',
+    cashTransactions: '++id, cashDayId, date, type, amount, createdAt, billId, expenseId',
+    settings: 'key',
+  });
+
   POS.db = db;
+
+  const TABLES = [
+    'products',
+    'bills',
+    'billItems',
+    'expenses',
+    'cashDays',
+    'cashTransactions',
+    'settings',
+  ];
+
+  async function getSetting(key, fallback = null) {
+    const row = await db.settings.get(key);
+    return row ? row.value : fallback;
+  }
+
+  async function setSetting(key, value) {
+    await db.settings.put({ key, value });
+  }
+
+  async function getAllSettings() {
+    return db.settings.toArray();
+  }
 
   const PRODUCT_SEED = [
     {
@@ -44,242 +77,31 @@
     },
   ];
 
-  const DEMO_EXPENSES = [
-    { amount: 300, category: 'Ingredients', note: 'Vegetables, puri & fillings', position: 0.16 },
-    { amount: 120, category: 'Transport', note: 'Auto fare to the market', position: 0.5 },
-    { amount: 80, category: 'Shop supplies', note: 'Water cans & ice', position: 0.84 },
-  ];
-
   function sum(values) {
     return values.reduce((total, value) => total + Number(value || 0), 0);
   }
 
-  function hashLikeRandom(seed) {
-    let state = seed >>> 0;
-    return function random() {
-      state += 0x6d2b79f5;
-      let t = state;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function shuffled(list, random) {
-    const output = list.slice();
-    for (let i = output.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(random() * (i + 1));
-      const temp = output[i];
-      output[i] = output[j];
-      output[j] = temp;
-    }
-    return output;
-  }
-
-  function makeDemoItems(total, productsBySlug, random) {
-    const pani = productsBySlug.get('pani-puri');
-    const rasa = productsBySlug.get('rasapuri');
-    const kaalan = productsBySlug.get('kaalan');
-
-    const line = (product, quantity) => ({
-      productId: product.id,
-      productName: product.name,
-      price: product.price,
-      quantity,
-      subtotal: product.price * quantity,
-    });
-
-    switch (total) {
-      case 30:
-        return [line(pani, 1)];
-      case 40:
-        return [line(rasa, 1)];
-      case 50:
-        return [line(kaalan, 1)];
-      case 60:
-        return [line(pani, 2)];
-      case 70:
-        return [line(pani, 1), line(rasa, 1)];
-      case 80:
-        return random() < 0.5
-          ? [line(pani, 1), line(kaalan, 1)]
-          : [line(rasa, 2)];
-      default:
-        return [line(pani, 1)];
+  function scheduleBackup() {
+    if (POS.backup && typeof POS.backup.schedule === 'function') {
+      POS.backup.schedule();
     }
   }
 
   async function seedProducts() {
+    const seeded = await getSetting('productsSeeded', false);
     const existing = await db.products.count();
-    if (existing > 0) return;
+    if (existing > 0) {
+      if (!seeded) await setSetting('productsSeeded', true);
+      return;
+    }
+    if (seeded) return;
     await db.products.bulkAdd(PRODUCT_SEED);
-  }
-
-  async function seedDemoDay() {
-    const billCount = await db.bills.count();
-    const dayCount = await db.cashDays.count();
-    if (billCount > 0 || dayCount > 0) return;
-
-    const utils = POS.utils;
-    const today = utils.todayISO();
-    const random = hashLikeRandom(25012025);
-
-    const products = await db.products.toArray();
-    const productsBySlug = new Map(products.map((product) => [product.slug, product]));
-
-    const cashTotals = shuffled(
-      [
-        ...Array(19).fill(50),
-        ...Array(5).fill(60),
-        ...Array(3).fill(80),
-        ...Array(2).fill(70),
-        ...Array(3).fill(40),
-        ...Array(1).fill(30),
-      ],
-      random,
-    );
-
-    const upiTotals = shuffled(
-      [
-        ...Array(19).fill(40),
-        ...Array(12).fill(50),
-        ...Array(5).fill(60),
-        ...Array(6).fill(70),
-        ...Array(10).fill(30),
-        ...Array(2).fill(80),
-      ],
-      random,
-    );
-
-    const paymentSequence = shuffled(
-      [...Array(cashTotals.length).fill('cash'), ...Array(upiTotals.length).fill('upi')],
-      random,
-    );
-
-    // Anchor the demo day so every bill and expense is safely in the past,
-    // even when the app is opened in the morning. New bills therefore always
-    // appear at the top of the history.
-    const now = new Date();
-    const cutoff = new Date(now.getTime() - 2 * 60000);
-    const dayStart = utils.parseLocalDate(today);
-    const naturalOpening = new Date(dayStart.getTime());
-    naturalOpening.setHours(8, 0, 0, 0);
-
-    let openedDate = new Date(naturalOpening.getTime());
-    let firstBillDate = new Date(openedDate.getTime() + 15 * 60000);
-    if (firstBillDate.getTime() >= cutoff.getTime() - 5 * 60000) {
-      openedDate = new Date(Math.max(dayStart.getTime(), cutoff.getTime() - 45 * 60000));
-      firstBillDate = new Date(openedDate.getTime() + 5 * 60000);
-    }
-
-    const timeOffsets = [0];
-    for (let index = 1; index < paymentSequence.length; index += 1) {
-      const gap = 3 + Math.floor(random() * 9);
-      timeOffsets.push(timeOffsets[index - 1] + gap);
-    }
-
-    const naturalSpan = timeOffsets[timeOffsets.length - 1] * 60000;
-    const availableSpan = Math.max(60000, cutoff.getTime() - firstBillDate.getTime());
-    const timeScale = naturalSpan > availableSpan ? availableSpan / naturalSpan : 1;
-    const billTimes = timeOffsets.map(
-      (minutes) => new Date(firstBillDate.getTime() + minutes * 60000 * timeScale),
-    );
-
-    const openedAt = openedDate.toISOString();
-    const dayId = await db.cashDays.add({
-      date: today,
-      status: 'open',
-      openingCash: 1000,
-      openedAt,
-      closedAt: null,
-      expectedClosing: null,
-      actualClosing: null,
-      difference: null,
-      isDemo: 1,
-    });
-
-    await db.transaction(
-      'rw',
-      [db.bills, db.billItems, db.expenses, db.cashTransactions],
-      async () => {
-        const cashQueue = cashTotals.slice();
-        const upiQueue = upiTotals.slice();
-        let cashCounter = 0;
-        let upiCounter = 0;
-
-        for (let index = 0; index < paymentSequence.length; index += 1) {
-          const method = paymentSequence[index];
-          const total = method === 'cash' ? cashQueue.pop() : upiQueue.pop();
-          const items = makeDemoItems(total, productsBySlug, random);
-
-          if (method === 'cash') cashCounter += total;
-          else upiCounter += total;
-
-          const createdAt = billTimes[index].toISOString();
-          const itemCount = items.reduce((count, item) => count + item.quantity, 0);
-
-          const billId = await db.bills.add({
-            billNo: index + 1,
-            date: today,
-            createdAt,
-            total,
-            paymentMethod: method,
-            itemCount,
-            cashDayId: dayId,
-          });
-
-          await db.billItems.bulkAdd(items.map((item) => ({ ...item, billId })));
-
-          if (method === 'cash') {
-            await db.cashTransactions.add({
-              cashDayId: dayId,
-              date: today,
-              type: 'sale',
-              amount: total,
-              billId,
-              createdAt,
-              note: 'Cash bill #' + String(index + 1).padStart(4, '0'),
-            });
-          }
-        }
-
-        const demoStart = openedDate.getTime();
-        const demoEnd = billTimes[billTimes.length - 1].getTime();
-
-        for (const expense of DEMO_EXPENSES) {
-          const createdAt = new Date(
-            demoStart + (demoEnd - demoStart) * expense.position,
-          ).toISOString();
-          const expenseId = await db.expenses.add({
-            date: today,
-            category: expense.category,
-            amount: expense.amount,
-            note: expense.note,
-            createdAt,
-            cashDayId: dayId,
-          });
-          await db.cashTransactions.add({
-            cashDayId: dayId,
-            date: today,
-            type: 'expense',
-            amount: expense.amount,
-            expenseId,
-            createdAt,
-            note: expense.note,
-          });
-        }
-
-        if (cashCounter !== 1780 || upiCounter !== 2540) {
-          console.warn('Demo totals did not match expected values', { cashCounter, upiCounter });
-        }
-      },
-    );
+    await setSetting('productsSeeded', true);
   }
 
   async function init() {
     await db.open();
     await seedProducts();
-    await seedDemoDay();
   }
 
   async function getProducts() {
@@ -314,7 +136,9 @@
       actualClosing: null,
       difference: null,
     });
-    return db.cashDays.get(id);
+    const day = await db.cashDays.get(id);
+    scheduleBackup();
+    return day;
   }
 
   async function ensureTodayCashDay() {
@@ -332,7 +156,9 @@
     await db.cashDays.update(Number(dayId), {
       openingCash: Math.max(0, Math.round(Number(amount) || 0)),
     });
-    return getCashDay(dayId);
+    const day = await getCashDay(dayId);
+    scheduleBackup();
+    return day;
   }
 
   async function getBillsByDate(date) {
@@ -352,13 +178,23 @@
     return { bill, items };
   }
 
-  async function getDaySummary(date) {
-    const [bills, expenses, products, cashDay] = await Promise.all([
+  async function getDaySummary(date, options = {}) {
+    const [allBills, allExpenses, products, cashDay] = await Promise.all([
       getBillsByDate(date),
       db.expenses.where('date').equals(date).toArray(),
       getProducts(),
       getLatestCashDayForDate(date),
     ]);
+
+    // A date can contain more than one cash session (for example, after
+    // closing and starting a new day). When a cashDayId is supplied, the
+    // summary is scoped to that session for the closing report.
+    const bills = options.cashDayId
+      ? allBills.filter((bill) => bill.cashDayId === options.cashDayId)
+      : allBills;
+    const expenses = options.cashDayId
+      ? allExpenses.filter((expense) => expense.cashDayId === options.cashDayId)
+      : allExpenses;
 
     const items = await getItemsForBills(bills.map((bill) => bill.id));
     const totalSales = sum(bills.map((bill) => bill.total));
@@ -378,6 +214,7 @@
         name: product.name,
         price: product.price,
         imagePath: product.imagePath,
+        imageData: product.imageData,
         quantity: 0,
         revenue: 0,
       });
@@ -466,7 +303,7 @@
     const now = new Date().toISOString();
     const date = POS.utils.todayISO();
 
-    return db.transaction('rw', [db.expenses, db.cashTransactions], async () => {
+    const expense = await db.transaction('rw', [db.expenses, db.cashTransactions], async () => {
       const expenseId = await db.expenses.add({
         date,
         category: category || 'Other',
@@ -486,6 +323,8 @@
       });
       return db.expenses.get(expenseId);
     });
+    scheduleBackup();
+    return expense;
   }
 
   async function addWithdrawal({ amount, note }) {
@@ -500,7 +339,7 @@
     }
 
     const now = new Date().toISOString();
-    return db.cashTransactions.add({
+    const id = await db.cashTransactions.add({
       cashDayId: day.id,
       date: POS.utils.todayISO(),
       type: 'withdrawal',
@@ -508,6 +347,8 @@
       createdAt: now,
       note: note || 'Money taken from kalla',
     });
+    scheduleBackup();
+    return id;
   }
 
   async function getNextBillNo() {
@@ -526,7 +367,7 @@
     const total = sum(items.map((item) => item.price * item.quantity));
     const itemCount = sum(items.map((item) => item.quantity));
 
-    return db.transaction(
+    const result = await db.transaction(
       'rw',
       [db.bills, db.billItems, db.cashTransactions],
       async () => {
@@ -568,6 +409,8 @@
         return { id: billId, billNo, total, paymentMethod, itemCount, createdAt };
       },
     );
+    scheduleBackup();
+    return result;
   }
 
   async function closeDay(dayId, actualCash) {
@@ -589,6 +432,8 @@
       difference,
     });
 
+    scheduleBackup();
+
     return {
       ...drawer,
       expectedCash: expected,
@@ -599,25 +444,48 @@
   }
 
   async function startNewDay(openingCash = 1000) {
-    const day = await createCashDay(POS.utils.todayISO(), openingCash);
-    return day;
+    const today = POS.utils.todayISO();
+    const days = await getCashDaysByDate(today);
+    if (days.some((day) => day.status === 'open')) {
+      throw new Error('A day is already open. Close it before starting another.');
+    }
+    return createCashDay(today, openingCash);
   }
 
-  async function resetDemoData() {
+  async function eraseBusinessData() {
     await db.transaction(
       'rw',
-      [db.bills, db.billItems, db.expenses, db.cashDays, db.cashTransactions, db.products],
+      [db.bills, db.billItems, db.expenses, db.cashDays, db.cashTransactions],
       async () => {
         await db.bills.clear();
         await db.billItems.clear();
         await db.expenses.clear();
         await db.cashDays.clear();
         await db.cashTransactions.clear();
-        await db.products.clear();
       },
     );
-    await seedProducts();
-    await seedDemoDay();
+    await setSetting('lastBackupAt', null);
+    const day = await createCashDay(POS.utils.todayISO(), 0);
+    scheduleBackup();
+    return day;
+  }
+
+  async function replaceAllData(data) {
+    await db.transaction(
+      'rw',
+      TABLES.map((table) => db[table]),
+      async () => {
+        for (const table of TABLES) {
+          await db[table].clear();
+        }
+        for (const table of TABLES) {
+          const rows = data[table];
+          if (Array.isArray(rows) && rows.length) {
+            await db[table].bulkAdd(rows);
+          }
+        }
+      },
+    );
   }
 
   POS.database = {
@@ -642,7 +510,11 @@
     createBill,
     closeDay,
     startNewDay,
-    resetDemoData,
+    eraseBusinessData,
+    replaceAllData,
+    getSetting,
+    setSetting,
+    getAllSettings,
     seedProducts,
   };
 })();

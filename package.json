@@ -1,14 +1,32 @@
 {
-  "name": "panipuri_shop_billing_application",
-  "version": "1.0.0",
-  "main": "index.js",
+  "name": "panipuri-shop-billing",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Mobile-first, local-first, multilingual billing and cash-drawer app for a pani puri shop.",
+  "main": "index.html",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node ./node_modules/http-server/bin/http-server . -p 8080 -c-1",
+    "serve": "node ./node_modules/http-server/bin/http-server . -p 8080 -c-1",
+    "css:build": "node ./node_modules/tailwindcss/lib/cli.js -i ./css/src.css -o ./css/style.css --minify",
+    "css:watch": "node ./node_modules/tailwindcss/lib/cli.js -i ./css/src.css -o ./css/style.css --watch",
+    "build": "npm run css:build"
   },
-  "keywords": [],
+  "keywords": [
+    "pos",
+    "billing",
+    "cash-drawer",
+    "indexeddb",
+    "local-first",
+    "tailwindcss",
+    "i18n",
+    "tamil",
+    "kannada",
+    "telugu",
+    "hindi",
+    "malayalam"
+  ],
   "author": "",
-  "license": "ISC",
-  "description": "",
+  "license": "MIT",
   "devDependencies": {
     "http-server": "^14.1.1",
     "tailwindcss": "^3.4.17"

@@ -378,7 +378,7 @@
     POS.state.closedDayId = day.id;
     const [drawer, summary] = await Promise.all([
       POS.database.getCashDrawer(day.id),
-      POS.database.getDaySummary(day.date),
+      POS.database.getDaySummary(day.date, { cashDayId: day.id }),
     ]);
 
     const expected = Math.round(day.expectedClosing ?? drawer.expectedCash);

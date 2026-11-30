@@ -441,8 +441,11 @@
     if (totalLabel) totalLabel.textContent = `Total ${POS.utils.formatINR(billsTotal(filtered))}`;
     if (headerMeta) {
       headerMeta.textContent = POS.state.billsSearch
-        ? `${filtered.length} of ${data.bills.length} bills on ${POS.utils.formatDate(data.bills[0] ? POS.state.billsDate : POS.state.billsDate, 'short')}`
-        : `${POS.utils.formatDate(POS.state.billsDate)}`;
+        ? `${filtered.length} of ${data.bills.length} bills · ${POS.utils.formatDate(
+            POS.state.billsDate,
+            'short',
+          )}`
+        : POS.utils.formatDate(POS.state.billsDate);
     }
     if (clearButton) clearButton.classList.toggle('hidden', !POS.state.billsSearch);
   }

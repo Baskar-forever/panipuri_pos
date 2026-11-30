@@ -32,24 +32,34 @@
   /* Formatting and small utilities                                      */
   /* ------------------------------------------------------------------ */
 
-  const inrFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-  const dateLongFormatter = new Intl.DateTimeFormat('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-  const dateShortFormatter = new Intl.DateTimeFormat('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-  const weekdayFormatter = new Intl.DateTimeFormat('en-IN', { weekday: 'short' });
-  const timeFormatter = new Intl.DateTimeFormat('en-IN', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
+  const formatterCache = new Map();
+
+  function getFormatters() {
+    const locale = POS.i18n && POS.i18n.getLocale ? POS.i18n.getLocale() : 'en-IN';
+    if (!formatterCache.has(locale)) {
+      formatterCache.set(locale, {
+        number: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }),
+        longDate: new Intl.DateTimeFormat(locale, {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        shortDate: new Intl.DateTimeFormat(locale, {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }),
+        time: new Intl.DateTimeFormat(locale, {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        }),
+      });
+    }
+    return formatterCache.get(locale);
+  }
 
   function pad(value) {
     return String(value).padStart(2, '0');
@@ -78,9 +88,10 @@
 
   function formatDate(dateString, style = 'long') {
     const date = parseLocalDate(dateString);
-    if (style === 'short') return dateShortFormatter.format(date);
-    if (style === 'weekday') return weekdayFormatter.format(date);
-    return dateLongFormatter.format(date);
+    const formatters = getFormatters();
+    if (style === 'short') return formatters.shortDate.format(date);
+    if (style === 'weekday') return formatters.weekday.format(date);
+    return formatters.longDate.format(date);
   }
 
   function formatDateWithToday(dateString) {
@@ -90,19 +101,22 @@
 
   function formatTime(isoString) {
     if (!isoString) return '';
-    return timeFormatter.format(new Date(isoString)).replace(/\b(am|pm)\b/i, (match) => match.toUpperCase());
+    return getFormatters()
+      .time.format(new Date(isoString))
+      .replace(/\b(am|pm)\b/i, (match) => match.toUpperCase());
   }
 
   function formatINR(value) {
     const amount = Math.round(Number(value) || 0);
-    const formatted = inrFormatter.format(Math.abs(amount));
+    const formatted = getFormatters().number.format(Math.abs(amount));
     return amount < 0 ? `-₹${formatted}` : `₹${formatted}`;
   }
 
   function formatSignedINR(value) {
     const amount = Math.round(Number(value) || 0);
     if (amount === 0) return '₹0';
-    return amount > 0 ? `+₹${inrFormatter.format(amount)}` : `-₹${inrFormatter.format(Math.abs(amount))}`;
+    const formatted = getFormatters().number.format(Math.abs(amount));
+    return amount > 0 ? `+₹${formatted}` : `-₹${formatted}`;
   }
 
   function formatBillNo(number) {
@@ -414,7 +428,7 @@
     });
     if (view === 'billing') POS.billing.renderCartBar();
     if (billBar) billBar.classList.toggle('hidden', view !== 'billing');
-    document.title = `${VIEW_TITLES[view]} · Pani Puri Shop`;
+    document.title = `${POS.i18n ? POS.i18n.t(VIEW_TITLES[view]) : VIEW_TITLES[view]} · Pani Puri Shop`;
 
     if (options.push !== false && window.location.hash !== `#${view}`) {
       history.pushState({ view }, '', `#${view}`);
@@ -442,7 +456,7 @@
     showScreen(view);
     if (nav) nav.classList.add('hidden');
     if (billBar) billBar.classList.add('hidden');
-    document.title = `${VIEW_TITLES[view]} · Pani Puri Shop`;
+    document.title = `${POS.i18n ? POS.i18n.t(VIEW_TITLES[view]) : VIEW_TITLES[view]} · Pani Puri Shop`;
     window.scrollTo({ top: 0, behavior: 'instant' });
     try {
       await renderView(view);
@@ -551,13 +565,69 @@
   });
 
   /* ------------------------------------------------------------------ */
-  /* Settings and demo reset                                             */
+  /* Settings, backup and data                                           */
   /* ------------------------------------------------------------------ */
+
+  function formatBackupTime(isoString) {
+    if (!isoString) return '';
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '';
+    const dateISO = dateToISO(date);
+    return dateISO === todayISO()
+      ? formatTime(isoString)
+      : `${formatDate(dateISO, 'short')} · ${formatTime(isoString)}`;
+  }
+
+  async function getBackupStatusSafe() {
+    if (!POS.backup || typeof POS.backup.getStatus !== 'function') {
+      return {
+        autoBackup: false,
+        lastBackupAt: null,
+        latestCreatedAt: null,
+        snapshotCount: 0,
+        unavailable: true,
+      };
+    }
+    try {
+      return await POS.backup.getStatus();
+    } catch (error) {
+      console.warn('Could not read local backup status', error);
+      return {
+        autoBackup: false,
+        lastBackupAt: null,
+        latestCreatedAt: null,
+        snapshotCount: 0,
+        unavailable: true,
+      };
+    }
+  }
+
+  let pendingRestore = null;
 
   async function openSettings() {
     const day = state.cashDay || (await POS.database.ensureTodayCashDay());
     state.cashDay = day;
     const isOpen = day.status === 'open';
+
+    const [backupStatus, products] = await Promise.all([
+      getBackupStatusSafe(),
+      POS.database.getProducts(),
+    ]);
+    const backupUnavailable = Boolean(backupStatus.unavailable);
+    const autoBackup = backupStatus.autoBackup;
+    const lastSaved = backupStatus.lastBackupAt
+      ? `Last saved ${formatBackupTime(backupStatus.lastBackupAt)}`
+      : 'No local backup yet';
+    const statusText = backupUnavailable
+      ? 'Unavailable in this browser'
+      : autoBackup
+        ? `On · ${lastSaved}`
+        : 'Off · Manual backup only';
+    const latestSnapshot = backupStatus.latestCreatedAt
+      ? formatBackupTime(backupStatus.latestCreatedAt)
+      : null;
+    const languages = POS.i18n ? POS.i18n.languages : [{ code: 'en', native: 'English' }];
+    const activeLanguage = POS.i18n ? POS.i18n.getLanguage() : 'en';
 
     openSheet(
       `
@@ -589,18 +659,117 @@
               : ''
           }
 
-          <button type="button" class="btn-secondary !justify-start px-4" data-action="settings-reset-demo">
-            ${icon('rotate-ccw', 'h-4 w-4')} Reset demo data
+          <div class="rounded-2xl border border-brand-100 bg-white p-4">
+            <div class="flex items-center gap-3">
+              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                ${icon('languages', 'h-[18px] w-[18px]')}
+              </span>
+              <div class="min-w-0 flex-1">
+                <label for="language-select" class="block text-[13px] font-extrabold text-ink-900">Language</label>
+                <p class="mt-0.5 text-[11px] font-semibold text-ink-400">Choose the language for this phone</p>
+              </div>
+            </div>
+            <select id="language-select" class="input-field mt-3 !text-[14px]" data-change="language">
+              ${languages
+                .map(
+                  (language) =>
+                    `<option value="${language.code}" ${language.code === activeLanguage ? 'selected' : ''}>${escapeHTML(
+                      language.native,
+                    )}</option>`,
+                )
+                .join('')}
+            </select>
+          </div>
+
+          <button type="button" class="btn-secondary !justify-start px-4" data-action="manage-products">
+            ${icon('utensils', 'h-4 w-4')}
+            Manage products
+            <span class="ml-auto rounded-full bg-brand-50 px-2.5 py-1 text-[10.5px] font-extrabold text-brand-700">${products.length} ${
+              products.length === 1 ? 'item' : 'items'
+            }</span>
           </button>
 
+          <div class="rounded-2xl border border-brand-100 bg-white p-4">
+            <div class="flex items-start gap-3">
+              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                ${icon('hard-drive', 'h-[18px] w-[18px]')}
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="text-[13px] font-extrabold text-ink-900">Automatic local backup</p>
+                <p id="backup-status" class="mt-0.5 text-[11px] font-semibold ${
+                  autoBackup ? 'text-success-700' : 'text-ink-400'
+                }">${statusText}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="${autoBackup}"
+                aria-label="Toggle automatic local backup"
+                data-action="toggle-auto-backup"
+                ${backupUnavailable ? 'disabled aria-disabled="true"' : ''}
+                class="relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-none ${
+                  backupUnavailable ? 'cursor-not-allowed opacity-40' : ''
+                } ${autoBackup ? 'bg-brand-700' : 'bg-brand-100'}"
+              >
+                <span class="inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  autoBackup ? 'translate-x-6' : 'translate-x-1'
+                }"></span>
+              </button>
+            </div>
+            <p class="mt-2.5 text-[10.5px] font-semibold leading-relaxed text-ink-400">
+              Saves a copy on this phone after changes. Clearing browser data removes it, so download a file backup for real protection.
+            </p>
+            <div class="mt-3 grid grid-cols-2 gap-2.5">
+              <button type="button" class="btn-secondary !min-h-[44px] !px-2 !text-[12px]" data-action="backup-download">
+                ${icon('download', 'h-4 w-4')}
+                Download
+              </button>
+              <button type="button" class="btn-secondary !min-h-[44px] !px-2 !text-[12px]" data-action="backup-restore-file">
+                ${icon('upload', 'h-4 w-4')}
+                Restore
+              </button>
+            </div>
+            ${
+              latestSnapshot
+                ? `<button type="button" class="mt-2 w-full rounded-xl bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-700" data-action="backup-restore-snapshot">
+                    Restore latest local snapshot · ${latestSnapshot}
+                  </button>`
+                : ''
+            }
+            <input
+              type="file"
+              id="backup-file"
+              accept=".json,application/json"
+              class="hidden"
+              data-change="backup-file"
+            />
+          </div>
+
+          <button type="button" class="btn-secondary !justify-start !border-danger-100 px-4 !text-danger-600" data-action="open-erase-data">
+            ${icon('trash-2', 'h-4 w-4')}
+            Erase all bills &amp; cash data
+          </button>
+
+          <details class="rounded-2xl border border-brand-100 bg-white px-4 py-3">
+            <summary class="cursor-pointer text-[12px] font-extrabold text-brand-700">Photo credits &amp; licenses</summary>
+            <div class="mt-2.5 space-y-1.5 text-[11px] font-medium leading-relaxed text-ink-500">
+              <p>Pani Puri: Apoorva Jinka · CC BY 2.0</p>
+              <p>Rasapuri: Rupamdas75 · CC BY-SA 4.0</p>
+              <p>Kaalan: Jayashree Govindarajan · CC BY 2.0</p>
+              <p class="pt-1 text-[10.5px] text-ink-400">Food photos were cropped to square menu tiles. Full source links and license terms are in the project README.</p>
+            </div>
+          </details>
+
           <div class="rounded-2xl bg-canvas p-4 text-[12px] font-medium leading-relaxed text-ink-500">
-            Bills, expenses and cash entries are saved privately in this browser with IndexedDB.
-            The sample data can be restored at any time.
+            <p class="font-extrabold text-ink-700">This phone is one independent shop</p>
+            <p class="mt-1">Bills, expenses, products and cash entries stay in this browser on this phone.
+            Another phone opening the same link starts with its own fresh shop and cannot see this data.</p>
+            <p class="mt-1.5">Moving to a new phone? Download a backup here and restore that file on the new phone.</p>
           </div>
 
           <div class="flex items-center justify-between px-1 pt-1 text-[11px] font-semibold text-ink-400">
-            <span>Pani Puri Shop POS</span>
-            <span>v1.0</span>
+            <span>Pani Puri Shop POS · open source</span>
+            <span>v1.2.0</span>
           </div>
 
           <button type="button" class="btn-primary" data-action="close-sheet">Done</button>
@@ -610,57 +779,197 @@
     );
   }
 
-  async function openResetPrompt() {
+  function openRestoreConfirm(payload) {
+    pendingRestore = payload;
+    const created = payload.createdAt ? formatBackupTime(payload.createdAt) : 'unknown date';
     openSheet(`
       ${sheetHeader({
-        title: 'Reset all data?',
-        subtitle: 'This cannot be undone.',
-        iconName: 'triangle-alert',
-        light: 'bg-danger-100 text-danger-600',
+        title: 'Restore backup?',
+        subtitle: 'This replaces the data on this phone',
+        iconName: 'upload',
+        light: 'bg-amber-100 text-amber-600',
       })}
-      <div class="rounded-2xl border border-danger-100 bg-danger-50 p-4 text-[13px] font-medium leading-relaxed text-danger-700">
-        This removes every bill, expense and cash day stored on this device, then restores the
-        sample day with 87 bills and ₹4,320 in sales.
+      <div class="rounded-2xl border border-amber-100 bg-amber-50 p-4 text-[13px] font-medium leading-relaxed text-amber-800">
+        Backup from <strong>${escapeHTML(created)}</strong>. This replaces every bill, expense,
+        cash day, product and setting currently stored on this phone.
       </div>
       <div class="mt-5 grid grid-cols-2 gap-2.5">
         <button type="button" class="btn-secondary" data-action="close-sheet">Cancel</button>
-        <button type="button" class="btn-danger" data-action="confirm-reset">Reset data</button>
+        <button type="button" class="btn-primary" data-action="confirm-restore">Restore</button>
       </div>
     `);
   }
 
-  async function resetDemo() {
-    const button = document.querySelector('[data-action="confirm-reset"]');
+  function openEraseConfirm() {
+    openSheet(`
+      ${sheetHeader({
+        title: 'Erase all data?',
+        subtitle: 'This cannot be undone',
+        iconName: 'triangle-alert',
+        light: 'bg-danger-100 text-danger-600',
+      })}
+      <div class="rounded-2xl border border-danger-100 bg-danger-50 p-4 text-[13px] font-medium leading-relaxed text-danger-700">
+        This deletes every bill, expense, cash day and closing report stored on this phone.
+        Your products and settings stay. Download a backup first if you may need the records.
+      </div>
+      <div class="mt-5 grid grid-cols-2 gap-2.5">
+        <button type="button" class="btn-secondary" data-action="close-sheet">Cancel</button>
+        <button type="button" class="btn-danger" data-action="confirm-erase-data">Erase data</button>
+      </div>
+    `);
+  }
+
+  async function downloadBackup() {
+    if (!POS.backup) {
+      POS.toast('Local backup is unavailable in this browser.', 'error');
+      return;
+    }
+    try {
+      const payload = await POS.backup.snapshotNow();
+      await POS.backup.download(payload);
+      POS.toast('Backup file downloaded');
+      await openSettings();
+    } catch (error) {
+      console.error(error);
+      POS.toast(error.message || 'Could not create a backup.', 'error');
+    }
+  }
+
+  async function restoreLatestSnapshot() {
+    if (!POS.backup) {
+      POS.toast('Local backup is unavailable in this browser.', 'error');
+      return;
+    }
+    const latest = await POS.backup.getLatestSnapshot();
+    if (!latest) {
+      POS.toast('No local snapshot is available yet.', 'error');
+      return;
+    }
+    openRestoreConfirm(latest.payload);
+  }
+
+  async function confirmRestore() {
+    if (!pendingRestore) return;
+    if (!POS.backup) {
+      POS.toast('Local restore is unavailable in this browser.', 'error');
+      return;
+    }
+    const button = document.querySelector('[data-action="confirm-restore"]');
     if (button) {
       button.disabled = true;
-      button.textContent = 'Resetting…';
+      button.textContent = 'Restoring…';
     }
-    await POS.database.resetDemoData();
-    POS.products.invalidate();
-    await POS.products.load(true);
+    try {
+      await POS.backup.restore(pendingRestore);
+      pendingRestore = null;
+      POS.toast('Backup restored. Reloading…');
+      window.setTimeout(() => window.location.reload(), 700);
+    } catch (error) {
+      console.error(error);
+      POS.toast(error.message || 'Could not restore this backup.', 'error');
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Restore';
+      }
+    }
+  }
 
-    state.cart = {};
-    state.payment = 'cash';
-    state.dashboardDate = todayISO();
-    state.billsDate = todayISO();
-    state.billsSearch = '';
-    state.closedDayId = null;
-    state.cashDay = await POS.database.ensureTodayCashDay();
+  async function confirmEraseData() {
+    const button = document.querySelector('[data-action="confirm-erase-data"]');
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Erasing…';
+    }
+    try {
+      await POS.database.eraseBusinessData();
+      if (POS.backup) {
+        try {
+          await POS.backup.clearSnapshots();
+        } catch (backupError) {
+          console.warn('Could not clear local backup snapshots', backupError);
+        }
+      }
+      state.cart = {};
+      state.payment = 'cash';
+      state.dashboardDate = todayISO();
+      state.billsDate = todayISO();
+      state.billsSearch = '';
+      state.closedDayId = null;
+      state.cashDay = await POS.database.ensureTodayCashDay();
+      POS.products.invalidate();
+      await POS.products.load(true);
+      closeSheet(true);
+      await showTab('billing');
+      POS.toast('All bills and cash data erased');
+    } catch (error) {
+      console.error(error);
+      POS.toast(error.message || 'Could not erase the data.', 'error');
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Erase data';
+      }
+    }
+  }
 
-    closeSheet(true);
-    await showTab('billing');
-    toast('Sample day restored');
+  async function handleBackupFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (!POS.backup) {
+      input.value = '';
+      POS.toast('Local restore is unavailable in this browser.', 'error');
+      return;
+    }
+    try {
+      const payload = await POS.backup.parseFile(file);
+      input.value = '';
+      openRestoreConfirm(payload);
+    } catch (error) {
+      input.value = '';
+      POS.toast(error.message || 'Could not read that backup file.', 'error');
+    }
   }
 
   POS.registerAction('open-settings', openSettings);
-  POS.registerAction('open-reset-demo', openResetPrompt);
-  POS.registerAction('settings-reset-demo', async () => {
-    await openResetPrompt();
-  });
-  POS.registerAction('confirm-reset', resetDemo);
   POS.registerAction('settings-edit-opening', async () => {
     closeSheet(true);
     POS.cash.openOpeningCash();
+  });
+  POS.registerAction('toggle-auto-backup', async () => {
+    if (!POS.backup) {
+      POS.toast('Local backup is unavailable in this browser.', 'error');
+      return;
+    }
+    const status = await POS.backup.getStatus();
+    await POS.backup.setAutoBackup(!status.autoBackup);
+    POS.toast(status.autoBackup ? 'Automatic backup turned off' : 'Automatic backup turned on');
+    await openSettings();
+  });
+  POS.registerAction('backup-download', downloadBackup);
+  POS.registerAction('backup-restore-file', () => {
+    const input = document.getElementById('backup-file');
+    if (input) input.click();
+  });
+  POS.registerAction('backup-restore-snapshot', restoreLatestSnapshot);
+  POS.registerAction('confirm-restore', confirmRestore);
+  POS.registerAction('open-erase-data', openEraseConfirm);
+  POS.registerAction('confirm-erase-data', confirmEraseData);
+  POS.registerChange('backup-file', handleBackupFile);
+  POS.registerChange('language', async (select) => {
+    if (!POS.i18n) return;
+    const code = select.value;
+    if (!POS.i18n.isSupported(code) || code === POS.i18n.getLanguage()) return;
+
+    await POS.i18n.setLanguage(code);
+    POS.closeSheet(true);
+
+    if (POS.state.activeView === 'close' || POS.state.activeView === 'closed') {
+      await POS.showWorkflow(POS.state.activeView);
+    } else {
+      await POS.showTab(POS.state.activeView, { push: false, scroll: false });
+    }
+
+    await openSettings();
+    POS.toast('Language changed');
   });
 
   /* ------------------------------------------------------------------ */
@@ -702,11 +1011,28 @@
 
   async function boot() {
     try {
+      if (POS.i18n) {
+        try {
+          await POS.i18n.init();
+        } catch (languageError) {
+          // Language support is optional; billing must still open in English.
+          console.warn('Language support could not start', languageError);
+        }
+      }
       await POS.database.init();
       await POS.products.load(true);
       state.cashDay = await POS.database.ensureTodayCashDay();
       state.dashboardDate = todayISO();
       state.billsDate = todayISO();
+
+      if (POS.backup) {
+        try {
+          await POS.backup.init();
+        } catch (backupError) {
+          // The shop must still open even if the optional backup store is blocked.
+          console.warn('Local backup could not start', backupError);
+        }
+      }
 
       refreshIcons();
       const initialView = parseHash() || 'billing';
