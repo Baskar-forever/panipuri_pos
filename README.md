@@ -289,6 +289,33 @@ Upload the whole project (except `node_modules`) to any static host that serves 
 - Every phone that opens the deployed URL gets its own local shop database.
 - If you move the app to a different domain or port, the old data stays under the old origin. Download a backup from the old address and restore it at the new one.
 
+### Vercel
+
+This repository includes a `vercel.json` for a plain static deployment:
+
+```json
+{
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "."
+}
+```
+
+The important setting is **Output Directory = `.`** (the project root). Vercel otherwise defaults to `public` and fails with:
+
+> No Output Directory named "public" found after the Build completed.
+
+For an existing Vercel project, open **Settings → Build and Development Settings**, set:
+
+| Setting | Value |
+| --- | --- |
+| Framework Preset | Other |
+| Build Command | `npm run build` |
+| Output Directory | `.` |
+| Install Command | `npm install` |
+
+Then redeploy. Alternatively, delete the existing project and re-import the repository; `vercel.json` applies the correct settings automatically. The build only regenerates `css/style.css`, and the compiled CSS is already committed, so the app also works with no build step.
+
 ## Contributing
 
 Issues and pull requests are welcome. Keep the app local-first and dependency-light:
