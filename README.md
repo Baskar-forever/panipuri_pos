@@ -316,6 +316,16 @@ For an existing Vercel project, open **Settings → Build and Development Settin
 
 Then redeploy. Alternatively, delete the existing project and re-import the repository; `vercel.json` applies the correct settings automatically. The build only regenerates `css/style.css`, and the compiled CSS is already committed, so the app also works with no build step.
 
+#### Visitor analytics
+
+`index.html` loads Vercel Web Analytics from `/_vercel/insights/script.js`. The loader skips localhost, so local development stays clean.
+
+1. Open the project in the [Vercel dashboard](https://vercel.com/dashboard), select **Analytics** in the sidebar and click **Enable**.
+2. Redeploy the project. Vercel adds the analytics routes on the next deployment.
+3. Visit the deployed site, then open **Analytics** again to see visitors and page views.
+
+Data usually appears within a minute. The Hobby plan includes 50,000 events per month with one month of history; each page load is one event. Analytics only works on Vercel deployments, not on localhost or other static hosts. If the dashboard shows a project-specific script path (`/<unique-path>/script.js`), use that path instead of `/_vercel/insights/script.js`.
+
 ## Contributing
 
 Issues and pull requests are welcome. Keep the app local-first and dependency-light:

@@ -90,5 +90,16 @@
     <script src="js/expenses.js"></script>
     <script src="js/cash.js"></script>
     <script src="js/closing.js"></script>
+
+    <!-- Vercel Web Analytics. Enable it in the Vercel dashboard; skipped on localhost. -->
+    <script>
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+      if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        var vaScript = document.createElement('script');
+        vaScript.defer = true;
+        vaScript.src = '/_vercel/insights/script.js';
+        document.head.appendChild(vaScript);
+      }
+    </script>
   </body>
 </html>
